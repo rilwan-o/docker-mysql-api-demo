@@ -1,0 +1,54 @@
+version: "3.9"
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: demo-mysql
+    env_file: .env
+    environment:
+      # It's OK to repeat these; env_file loads them, environment ensures they're set for clarity
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    ports:
+      # Map host 3307 to container 3306 so it doesn't clash with any local MySQL
+      - "3307:3306"
+    volumes:
+      # Named volume: keeps MySQL data even if the container is removed
+      - mysql_data:/var/lib/mysql
+      # Bind mount: run bootstrap SQL the first time the DB starts
+      - ./mysql/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Simple healthcheck so you can see when the DB is ready
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: demo-api
+    env_file: .env
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - APP_PORT=${APP_PORT}
+      - APP_ENV=${APP_ENV}
+    ports:
+      # Map host 5000 to container 5000 so you can call http://localhost:5000
+      - "5001:5000"
+    depends_on:
+      # Note: depends_on waits for the container to start, not to be "healthy".
+      # The app itself includes a small retry loop to wait for the DB.
+      - db
+    restart: unless-stopped
+
+volumes:
+  # Named volume declaration for MySQL data
+  mysql_data:
